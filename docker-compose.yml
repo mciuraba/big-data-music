@@ -1,27 +1,50 @@
 services:
-  mongo:
+  mongodb:
     image: mongo:7
-    container_name: music-trends-mongo
+    container_name: music_mongodb
+    restart: unless-stopped
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   dashboard:
     build: .
-    container_name: music-trends-dashboard
-    working_dir: /app
-    env_file:
-      - .env
-    environment:
-      MONGO_URI: mongodb://mongo:27017
+    container_name: music_dashboard
     depends_on:
-      - mongo
+      mongodb:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      - PYTHONPATH=/app
+      - MONGO_URI=mongodb://mongodb:27017
     ports:
       - "8501:8501"
     volumes:
       - .:/app
-    command: streamlit run src/dashboard/app.py --server.address 0.0.0.0
+    command: streamlit run src/dashboard/app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true
+
+  app:
+    build: .
+    container_name: music_pipeline_app
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      - PYTHONPATH=/app
+      - MONGO_URI=mongodb://mongodb:27017
+    volumes:
+      - .:/app
+      - spark_ivy_cache:/root/.ivy2
+    command: python src/run_pipeline.py
 
 volumes:
   mongo_data:
+  spark_ivy_cache:

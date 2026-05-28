@@ -9,7 +9,6 @@ DATA_DIR = BASE_DIR / 'data'
 INPUT_DIR = DATA_DIR / 'input'
 RAW_DIR = DATA_DIR / 'raw'
 PROCESSED_DIR = DATA_DIR / 'processed'
-
 DATA_OUTPUT_DIR = DATA_DIR / 'output'
 
 for directory in (DATA_DIR, INPUT_DIR, RAW_DIR, PROCESSED_DIR, OUTPUT_DIR, DATA_OUTPUT_DIR):
@@ -43,7 +42,6 @@ REDDIT_LOOKBACK_MONTHS = int(os.getenv('REDDIT_LOOKBACK_MONTHS', '24'))
 REDDIT_SLEEP_SECONDS = float(os.getenv('REDDIT_SLEEP_SECONDS', '0.5'))
 REDDIT_PAGE_SIZE = int(os.getenv('REDDIT_PAGE_SIZE', '100'))
 REDDIT_MAX_PAGES_PER_WINDOW = int(os.getenv('REDDIT_MAX_PAGES_PER_WINDOW', '200'))
-# Empty or 0 = all subreddits from file. Useful for quick tests.
 REDDIT_LIMIT_SUBREDDITS = int(os.getenv('REDDIT_LIMIT_SUBREDDITS', '0') or '0')
 
 # Reddit trending 24h

@@ -1,78 +1,93 @@
-# Music Trends Spark Mongo - gotowy projekt z Redditem
+# Music Trends: Deezer + Last.fm → Spark → MongoDB
 
-Projekt pobiera i analizuje dane z:
-
-- Deezer - publiczne chart tracks,
-- Last.fm - top artists i top tracks, jeśli podasz `LASTFM_API_KEY`,
-- Reddit - wzmianki o 50 artystach w tytułach postów z 200 subredditów muzycznych z ostatnich 24 miesięcy.
-
-## Najważniejsze pliki Reddita
+Projekt buduje potok analityczny dla danych muzycznych pobieranych z API Deezer
+oraz Last.fm.
 
 ```text
-data/input/artists_50.txt
-data/input/music_subreddits_top200.txt
-scripts/collect_reddit_title_mentions.py
-src/collectors/reddit_title_mentions_collector.py
-src/spark_jobs/reddit_etl.py
+Deezer API + Last.fm API
+        ↓
+Python collectors
+        ↓
+MongoDB raw collections
+        ↓
+Apache Spark ETL + analytics
+        ↓
+MongoDB cleaned / merged / analytics collections
+        ↓
+Matplotlib output + Streamlit dashboard
 ```
 
-Główny plik wynikowy Reddita:
+## Dlaczego Deezer zamiast Spotify?
+
+Deezer udostępnia **publiczne REST API** bez rejestracji aplikacji ani OAuth
+dla endpointów chartu i katalogu. Nie wymaga żadnych credentials – wystarczy
+dostęp do sieci. Dla porównania, Spotify zamknęło w 2024 r. dostęp do danych
+chartu i funkcji audio features dla nowych aplikacji.
+
+## Kolekcje MongoDB
 
 ```text
-data/raw/reddit_artist_title_mentions_monthly.csv
+deezer_raw         – surowe dane z Deezer chart API
+lastfm_raw         – statystyki Last.fm dla artystów z Deezer
+deezer_cleaned     – dane Deezer po ETL (normalizacja, dedup, typy)
+lastfm_cleaned     – dane Last.fm po ETL
+merged_trends      – złączone dane po artyście i dacie
+analytics_results  – wyniki z cross_platform_score i is_viral_candidate
 ```
 
-Kolumny:
+## Pola deezer_raw
 
-```text
-artist,subreddit,month,mentions_count
+| Pole           | Opis                                              |
+|----------------|---------------------------------------------------|
+| track_id       | ID utworu w Deezer                                |
+| track_name     | Tytuł utworu                                      |
+| artist         | Nazwa artysty                                     |
+| genre          | Gatunek (z profilu artysty)                       |
+| chart_genre    | Gatunek chartu, z którego pochodzi wpis           |
+| deezer_rank    | Pozycja w charcie Deezer (niższa = popularniejsza)|
+| nb_fan         | Liczba fanów artysty na Deezer                    |
+| nb_album       | Liczba albumów artysty na Deezer                  |
+| duration_s     | Czas trwania w sekundach                          |
+| bpm            | Tempo (BPM) – dostępne z /track/{id}              |
+| gain           | Wzmocnienie audio (dB)                            |
+| explicit       | Czy utwór zawiera treści dla dorosłych            |
+| preview_url    | URL 30-sekundowego podglądu                       |
+| deezer_url     | Link do strony Deezer                             |
+| timestamp      | Data pobrania (YYYY-MM-DD)                        |
+
+## Konfiguracja
+
+W pliku `.env` ustaw:
+
+```env
+MONGO_URI=mongodb://mongodb:27017
+MONGO_DB=music_trends
+SPARK_MASTER=local[*]
+REGION=PL
+
+# Deezer – brak klucza API, pole zostawić puste lub pominąć
+DEEZER_CHART_TRACKS_LIMIT=50
+DEEZER_SLEEP_SECONDS=0.3
+
+# Last.fm
+LASTFM_API_KEY=twój_klucz_lastfm
+LASTFM_TOP_ARTISTS_LIMIT=50
+LASTFM_TOP_TRACKS_PER_ARTIST=5
+LASTFM_SLEEP_SECONDS=0.25
 ```
 
-## Uruchomienie lokalnie
+Klucz Last.fm można uzyskać bezpłatnie na https://www.last.fm/api/account/create
+
+## Uruchomienie
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python scripts/collect_reddit_title_mentions.py
-python src/run_pipeline.py
+docker compose build
+docker compose up -d mongodb
+docker compose run --rm app
+docker compose up -d dashboard
 ```
 
-Na Linux/Mac:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/collect_reddit_title_mentions.py
-python src/run_pipeline.py
-```
-
-## Uruchomienie przez Docker
-
-```bash
-docker compose up -d --build
-```
-
-Collector Reddita:
-
-```bash
-docker compose exec dashboard python scripts/collect_reddit_title_mentions.py
-```
-
-Cały pipeline:
-
-```bash
-docker compose exec dashboard python src/run_pipeline.py
-```
-
-Albo Reddit + pipeline po kolei:
-
-```bash
-docker compose exec dashboard python scripts/run_pipeline_with_reddit.py
-```
-
-Dashboard:
+Dashboard będzie dostępny pod:
 
 ```text
 http://localhost:8501
@@ -80,9 +95,7 @@ http://localhost:8501
 
 ## Szybki test Reddita
 
-Pełne 200 subredditów x 24 miesiące może trwać długo, więc najpierw możesz odpalić mały test.
-
-PowerShell:
+Pełne 200 subredditów x 24 miesiące może trwać długo — odpal mały test:
 
 ```powershell
 $env:REDDIT_LOOKBACK_MONTHS="2"
@@ -90,36 +103,33 @@ $env:REDDIT_LIMIT_SUBREDDITS="5"
 python scripts/collect_reddit_title_mentions.py
 ```
 
-CMD:
-
-```cmd
-set REDDIT_LOOKBACK_MONTHS=2
-set REDDIT_LIMIT_SUBREDDITS=5
-python scripts/collect_reddit_title_mentions.py
+```bash
+docker compose exec dashboard python scripts/run_reddit_trending_24h.py --limit-subreddits 10 --days-back 7 --n-artists 500
 ```
 
-Docker:
+## Co robi pipeline?
+
+1. Kolektor Deezer pobiera top tracks dla 9 gatunków z chartu Deezer.
+2. Deduplikuje po track_id i wzbogaca każdy utwór o BPM, gain i szczegóły artysty.
+3. Kolektor Last.fm pobiera statystyki dla artystów znalezionych w Deezer.
+4. Dane surowe są zapisywane w MongoDB (deezer_raw, lastfm_raw).
+5. Spark czyści dane i zapisuje deezer_cleaned oraz lastfm_cleaned.
+6. Spark łączy źródła po znormalizowanej nazwie artysty i dacie.
+7. Spark wylicza cross_platform_score (Deezer 40% + Last.fm listeners 30% + engagement 20% + fans 10%) oraz flagę is_viral_candidate.
+8. Wyniki trafiają do analytics_results.
+9. Billboard kolektor pobiera dane historyczne Hot 100.
+10. Streamlit pokazuje dashboard z rankingiem, metrykami, Reddit trending i Billboard.
+
+## Podgląd wyników
 
 ```bash
-docker compose exec -e REDDIT_LOOKBACK_MONTHS=2 -e REDDIT_LIMIT_SUBREDDITS=5 dashboard python scripts/collect_reddit_title_mentions.py
+docker exec -it music_mongodb mongosh
 ```
 
-## Last.fm
-
-Jeżeli nie ustawisz `LASTFM_API_KEY`, etap Last.fm zostanie pominięty, a projekt nadal przejdzie dalej.
-
-W `.env` możesz dodać:
-
-```text
-LASTFM_API_KEY=twoj_klucz
-```
-
-## Wyniki
-
-```text
-output/artist_summary.csv
-output/top_artists_score.png
-output/reddit_mentions.png
-output/popularity_vs_listeners.png
-data/processed/artist_monthly_summary/
+```javascript
+use music_trends
+show collections
+db.analytics_results.find().limit(5).pretty()
+db.analytics_results.find({is_viral_candidate: true}).limit(5).pretty()
+db.deezer_raw.find().limit(3).pretty()
 ```
