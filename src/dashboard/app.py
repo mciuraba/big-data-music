@@ -114,17 +114,22 @@ with tab_score:
     st.plotly_chart(fig_score, use_container_width=True)
 
 with tab_scatter:
+    scatter_df = filtered.copy()
+    if 'lastfm_artist_playcount' in scatter_df.columns:
+        scatter_df['lastfm_artist_playcount_size'] = scatter_df['lastfm_artist_playcount'].clip(lower=0)
+    else:
+        scatter_df['lastfm_artist_playcount_size'] = 0
     fig_scatter = px.scatter(
-        filtered,
+        scatter_df,
         x='deezer_popularity_avg',
         y='lastfm_artist_listeners',
-        size='lastfm_artist_playcount',
+        size='lastfm_artist_playcount_size',
         color='cross_platform_score',
         hover_name='artist',
         labels={
             'deezer_popularity_avg': 'Deezer popularity score avg',
             'lastfm_artist_listeners': 'Last.fm listeners',
-            'lastfm_artist_playcount': 'Last.fm playcount',
+            'lastfm_artist_playcount_size': 'Last.fm playcount',
             'cross_platform_score': 'Score',
         },
         color_continuous_scale='Viridis',
