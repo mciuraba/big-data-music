@@ -155,19 +155,15 @@ def _merge_and_score(deezer_df, lastfm_df, spark: SparkSession):
         'cross_platform_score',
         (
             F.col('deezer_norm') * 0.4 +
-            F.col('listeners_norm') * 0.3 +
+            F.col('listeners_norm') * 0.2 +
             F.col('engagement_norm') * 0.2 +
-            F.col('fans_norm') * 0.1
+            F.col('fans_norm') * 0.2
         ).cast(DoubleType())
     )
 
     scored = scored.withColumn(
         'is_viral_candidate',
-        (F.col('cross_platform_score') >= 0.65) &
-        (
-            F.col('lastfm_artist_rank').isNull() |
-            (F.col('lastfm_artist_rank') <= 30)
-        )
+        (F.col('cross_platform_score') >= 0.45)
     )
 
     final = scored.drop('deezer_norm', 'listeners_norm', 'engagement_norm', 'fans_norm')
